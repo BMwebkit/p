@@ -1,13 +1,54 @@
-# 1. Bloquear nouveau
-echo -e "blacklist nouveau\noptions nouveau modeset=0\nalias nouveau off" | sudo tee /etc/modprobe.d/blacklist-nouveau.conf
-sudo update-initramfs -u
+#!/usr/bin/env bash
+set -e
 
-# 2. Instalar driver
-sudo apt update && sudo apt install -y nvidia-driver nvidia-smi
+echo "=== 1. Comprobando binarios ==="
+for bin in bspwm sxhkd; do
+    if ! command -v "$bin" >/dev/null 2>&1; then
+        echo "Falta $bin. Instalando..."
+        sudo apt update && sudo apt install -y bspwm sxhkd
+        break
+    fi
+done
 
-# 3. Fix pantalla negra (GRUB)
-sudo sed -i 's/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash nvidia-drm.modeset=1"/' /etc/default/grub
-sudo update-grub
+echo "=== 2. Preparando ~/.config/bspwm y ~/.config/sxhkd ==="
+mkdir -p ~/.config/bspwm ~/.config/sxhkd
 
-# 4. Reiniciar
-sudo reboot   
+if [ ! -f ~/.config/bspwm/bspwmrc ]; then
+    cp /usr/share/doc/bspwm/examples/bspwmrc ~/.config/bspwm/
+fi
+if [ ! -f ~/.config/sxhkd/sxhkdrc ]; then
+    cp /usr/share/doc/bspwm/examples/sxhkdrc ~/.config/sxhkd/
+fi
+
+chmod +x ~/.config/bspwm/bspwmrc
+
+# Asegurar que bspwmrc lanza sxhkd si no está ya añadido
+if ! grep -q "sxhkd" ~/.config/bspwm/bspwmrc; then
+    echo -e "\npgrep -x sxhkd > /dev/null || sxhkd &" >> ~/.config/bspwm/bspwmrc
+fi
+
+echo "=== 3. Configurando ~/.xinitrc ==="
+if [ -f ~/.xinitrc ]; then
+    cp ~/.xinitrc ~/.xinitrc.bak
+fi
+cat > ~/.xinitrc << 'EOF'
+#!/bin/sh
+pgrep -x sxhkd > /dev/null || sxhkd &
+exec bspwm
+EOF
+chmod +x ~/.xinitrc
+
+echo "=== 4. Verificando sesión gráfica en /usr/share/xsessions ==="
+if [ ! -f /usr/share/xsessions/bspwm.desktop ]; then
+    sudo tee /usr/share/xsessions/bspwm.desktop > /dev/null << 'EOF'
+[Desktop Entry]
+Name=bspwm
+Comment=Binary space partitioning window manager
+Exec=bspwm
+Type=Application
+EOF
+fi
+
+echo "=== Listo ==="
+echo "Si entras por consola: ejecuta 'startx'"
+echo "Si usas pantalla de login gráfica: cierra sesión y elige 'bspwm'"
